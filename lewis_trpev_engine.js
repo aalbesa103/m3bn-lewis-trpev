@@ -279,7 +279,9 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
   const fcA = fcCentral();
   const fcX = ligands.map((_, i) => fcLig(i));
   const m = centralLP;
-  const sn = Math.max(2, Math.min(6, n + m));
+  const eRad = unpairedCentral; // 1 si es radical libre (número impar de e⁻), 0 si es capa cerrada
+  const nbDomains = m + eRad;   // Dominios no enlazantes totales (pares libres E + electrón desapareado e)
+  const sn = Math.max(2, Math.min(6, n + nbDomains));
 
   // Detectar resonancia (ligandos del mismo elemento con distintos órdenes de enlace)
   let resonanceCount = 0;
@@ -294,45 +296,60 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
   }
 
   const eGeom = ELECTRONIC_GEOMS[sn] || ELECTRONIC_GEOMS[4];
-  const mKey = `${n},${m}`;
-  const mGeom = MOLECULAR_GEOMS[mKey] || {
+  const mKey = `${n},${nbDomains}`;
+  const baseMGeom = MOLECULAR_GEOMS[mKey] || {
     notation: `AX${n}E${m}`,
     name: eGeom.name,
     angles: eGeom.idealAngles,
-    symmetricApolar: m === 0,
+    symmetricApolar: nbDomains === 0,
     rule: eGeom.desc,
+  };
+  const subDig = v => String(v).replace(/[0-9]/g, d => "₀₁₂₃₄₅₆₇₈₉"[d]);
+  const notation = eRad > 0
+    ? `AX${subDig(n)}E${subDig(m)}e${subDig(eRad)}`
+    : baseMGeom.notation;
+  const mGeom = {
+    ...baseMGeom,
+    notation,
+    rule: eRad > 0
+      ? `¡Especie RADICAL LIBRE (${totalValence} e⁻, número impar)! El electrón desapareado (•) sobre ${central} ocupa un dominio estérico propio (SN = ${n} + ${m}E + 1e = ${sn}, base ${eGeom.name.toLowerCase()} → geometría ${baseMGeom.name}), aunque repele algo menos que un par solitario completo (E–X > X–X ≳ e–X).`
+      : baseMGeom.rule,
   };
 
   // Construcción de vectores 3D: ideales y distorsionados por Gillespie-Nyholm
   const poly = getIdealPolyhedron(sn);
   const lpIndices = [];
+  const radIndices = [];
   const ligIndices = [];
-  // En SN=5: 0,1,2 son ecuatoriales (preferidos para E); en SN=6: 0,1 son trans (±z, preferidos para E)
+  // En SN=5: 0,1,2 son ecuatoriales (preferidos para E y e•); en SN=6: 0,1 son trans (±z)
   for (let i = 0; i < m && i < poly.vecs.length; i++) lpIndices.push(i);
-  for (let i = m; i < sn && ligIndices.length < n; i++) ligIndices.push(i);
+  for (let i = m; i < nbDomains && i < poly.vecs.length; i++) radIndices.push(i);
+  for (let i = nbDomains; i < sn && ligIndices.length < n; i++) ligIndices.push(i);
 
   const idealLigVecs = ligIndices.map(idx => normVec(poly.vecs[idx]));
   const idealLpVecs = lpIndices.map(idx => normVec(poly.vecs[idx]));
+  const idealRadVecs = radIndices.map(idx => normVec(poly.vecs[idx]));
 
   // Aplicar distorsión física de Gillespie-Nyholm sobre los vectores unitarios
   let realLigVecs = idealLigVecs.map(v => [...v]);
   let realLpVecs = idealLpVecs.map(v => [...v]);
+  let realRadVecs = idealRadVecs.map(v => [...v]);
 
-  if (m > 0 && !(sn === 5 && m === 3) && !(sn === 6 && m === 2)) {
-    // Repulsión neta desde los pares solitarios hacia los ligandos
+  const allNbVecs = [...idealLpVecs, ...idealRadVecs];
+  if (nbDomains > 0 && !(sn === 5 && nbDomains === 3) && !(sn === 6 && nbDomains === 2)) {
     let lpSum = [0, 0, 0];
-    for (const lv of idealLpVecs) { lpSum[0] += lv[0]; lpSum[1] += lv[1]; lpSum[2] += lv[2]; }
+    for (const lv of allNbVecs) { lpSum[0] += lv[0]; lpSum[1] += lv[1]; lpSum[2] += lv[2]; }
     const lpDir = normVec(lpSum);
-    // Ángulo de cierre mayor en 3° período (efecto Drago en PH3/H2S) o con 2 pares libres
-    const isDrago = PERIOD_3_OR_MORE.has(central) && ligands.every(x => x === "H") && sn === 4;
-    const push = isDrago ? 0.36 : (sn === 4 && m === 2 ? 0.14 : (sn === 5 && m === 1 ? 0.22 : 0.10));
+    const isDrago = PERIOD_3_OR_MORE.has(central) && ligands.every(x => x === "H") && sn === 4 && eRad === 0;
+    let push = isDrago ? 0.36 : (sn === 4 && nbDomains === 2 ? 0.14 : (sn === 5 && nbDomains === 1 ? 0.20 : 0.10));
+    if (eRad > 0 && m === 0 && sn === 3) push = -0.14; // ej. •NO2: ∠O-N-O ≈ 134° (> 120°)
+    else if (eRad > 0 && m === 0) push *= 0.65;
     realLigVecs = idealLigVecs.map(v => normVec([
       v[0] - push * lpDir[0],
       v[1] - push * lpDir[1],
       v[2] - push * lpDir[2],
     ]));
-  } else if (sn === 3 && m === 0 && bondOrders.some(b => b > 1) && bondOrders.some(b => b === 1)) {
-    // Ej. H2CO: el doble enlace empuja los enlaces simples cerrando H-C-H
+  } else if (sn === 3 && nbDomains === 0 && bondOrders.some(b => b > 1) && bondOrders.some(b => b === 1)) {
     const dblIdx = bondOrders.findIndex(b => b > 1);
     const dblDir = idealLigVecs[dblIdx];
     realLigVecs = idealLigVecs.map((v, i) => i === dblIdx ? v : normVec([
@@ -363,12 +380,11 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
   const minAngle = anglesDeg.length ? Math.min(...anglesDeg) : 180;
   const maxAngle = anglesDeg.length ? Math.max(...anglesDeg) : 180;
 
-  // Vector dipolo molecular neto (suma de dipolos de enlace + contribución de pares libres)
+  // Vector dipolo molecular neto (suma de dipolos de enlace + contribución de pares libres / radical)
   const enA = PAULING_EN[central] || 2.5;
   const dip = [0, 0, 0];
   for (let i = 0; i < n; i++) {
     const dEn = (PAULING_EN[ligands[i]] || 2.5) - enA;
-    // Convención química: flecha apunta hacia el polo negativo (δ-)
     dip[0] += dEn * realLigVecs[i][0];
     dip[1] += dEn * realLigVecs[i][1];
     dip[2] += dEn * realLigVecs[i][2];
@@ -378,30 +394,40 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
     dip[1] += 0.55 * lv[1];
     dip[2] += 0.55 * lv[2];
   }
+  for (const rv of realRadVecs) {
+    dip[0] += 0.28 * rv[0];
+    dip[1] += 0.28 * rv[1];
+    dip[2] += 0.28 * rv[2];
+  }
   const dipMag = Math.hypot(dip[0], dip[1], dip[2]);
   const allSameLig = new Set(ligands).size === 1;
-  const isPolar = !(allSameLig && mGeom.symmetricApolar) && dipMag > 0.08;
+  const isPolar = !(allSameLig && mGeom.symmetricApolar) && (dipMag > 0.04 || !mGeom.symmetricApolar);
+  const dipDir = dipMag > 0.04 ? normVec(dip) : (allNbVecs.length > 0 ? normVec(allNbVecs.reduce((a, v) => [a[0] - v[0], a[1] - v[1], a[2] - v[2]], [0, 0, 0])) : [0, 0, 1]);
 
   // Pasos pedagógicos de Lewis
-  const sumLigV = vLig.reduce((a, b) => a + b, 0);
   const chargeTxt = charge === 0 ? "" : (charge < 0 ? ` + ${-charge} (carga ${charge})` : ` − ${charge} (carga +${charge})`);
   const totalBonds = bondOrders.reduce((a, b) => a + b, 0);
   const piBonds = totalBonds - n;
+  const fcAStr = fcA > 0 ? `+${fcA}` : `${fcA}`;
+  const pairsStr = eRad > 0 ? `${Math.floor(totalValence / 2)} pares + 1 e⁻ desapareado` : `${totalValence / 2} pares`;
   const steps = [
-    `<b>1. Electrones de valencia:</b> ${central} (${vA}) + ${ligands.map((x, i) => `${x}(${vLig[i]})`).join(" + ")}${chargeTxt} = <b>${totalValence} e⁻</b> (${totalValence / 2} pares).`,
+    `<b>1. Electrones de valencia:</b> ${central} (${vA}) + ${ligands.map((x, i) => `${x}(${vLig[i]})`).join(" + ")}${chargeTxt} = <b>${totalValence} e⁻</b> (${pairsStr}).`,
     `<b>2. Esqueleto σ:</b> ${n} enlace(s) simple(s) ${central}–X usan ${2 * n} e⁻ → quedan ${totalValence - 2 * n} e⁻.`,
-    `<b>3. Octetos periféricos y pares libres:</b> los ligandos toman ${ligLonePairs.reduce((a, b) => a + b, 0)} pares solitarios; al átomo central ${central} le quedan <b>${m} par(es) solitario(s) (E = ${m})</b>.`,
+    `<b>3. Octetos periféricos y no enlazantes:</b> los ligandos toman ${ligLonePairs.reduce((a, b) => a + b, 0)} pares solitarios; al átomo central ${central} le quedan <b>${m} par(es) libre(s) (E = ${m})${eRad > 0 ? " + 1 e⁻ desapareado (•, radical libre)" : ""}</b>.`,
     piBonds > 0
       ? `<b>4. Enlaces múltiples π:</b> se promueven ${piBonds} par(es) para formar enlaces múltiples (órdenes: ${bondOrders.join(", ")}) ${canExpand ? "reduciendo cargas formales" : "completando el octeto"}.`
-      : `<b>4. Enlaces y cargas formales:</b> todos son enlaces simples σ; q_f(${central}) = ${fcA >= 0 ? "+" : ""}${fcA}${resonanceCount > 1 ? ` · Resonancia (${resonanceCount} formas)` : ""}.`,
-    `<b>5. Clasificación TRPEV:</b> n = ${n} ligandos + m = ${m} pares libres → <b>SN = ${sn} (${mGeom.notation})</b> → Electrónica: <b>${eGeom.name}</b> · Molecular: <b>${mGeom.name}</b>.`,
+      : `<b>4. Enlaces y cargas formales:</b> todos son enlaces simples σ; q_f(${central}) = ${fcAStr}${resonanceCount > 1 ? ` · Resonancia (${resonanceCount} formas)` : ""}.`,
+    `<b>5. Clasificación TRPEV:</b> n = ${n} ligandos + ${m}E${eRad > 0 ? " + 1e•" : ""} → <b>SN = ${sn} (${mGeom.notation})</b> → Electrónica: <b>${eGeom.name}</b> · Molecular: <b>${mGeom.name}</b>.`,
   ];
 
   const formula = (metaOverride && metaOverride.formula) || formatFormulaPretty(central, ligands, charge);
+  const radicalNote = eRad > 0
+    ? `⚠️ Especie de capa abierta (RADICAL LIBRE con ${totalValence} e⁻ impares): el electrón desapareado (•) sobre ${central} ocupa un dominio estérico propio (lóbulo naranja con 1 e⁻). Si buscabas el ion estable de capa cerrada, ajustá la Carga a +1 (${formatFormulaPretty(central, ligands, charge + 1)}, ${totalValence - 1} e⁻) o −1 (${formatFormulaPretty(central, ligands, charge - 1)}, ${totalValence + 1} e⁻).`
+    : null;
 
   return {
     formula,
-    name: (metaOverride && metaOverride.name) || `Especie ${formula}`,
+    name: (metaOverride && metaOverride.name) || (eRad > 0 ? `Radical libre •${formula}` : `Especie ${formula}`),
     central,
     ligands,
     charge,
@@ -409,35 +435,38 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
     bondOrders,
     ligLonePairs,
     centralLP: m,
-    unpairedCentral,
+    unpairedCentral: eRad,
     fcA,
     fcX,
     resonanceCount,
     n,
     m,
+    eRad,
     sn,
     notation: mGeom.notation,
     electronicGeom: eGeom.name,
     molecularGeom: mGeom.name,
     hybridization: eGeom.hyb,
     idealAnglesStr: eGeom.idealAngles,
-    trpevAnglesStr: mGeom.angles,
+    trpevAnglesStr: eRad > 0 && sn === 3 && m === 0 ? "> 120° (~134°, radical)" : mGeom.angles,
     modelAngleMin: minAngle,
     modelAngleMax: maxAngle,
     isPolar,
-    dipoleVec: isPolar ? normVec(dip) : [0, 0, 0],
+    dipoleVec: isPolar ? dipDir : [0, 0, 0],
     poly,
     idealLigVecs,
     idealLpVecs,
+    idealRadVecs,
     realLigVecs,
     realLpVecs,
+    realRadVecs,
     bondLengths,
     steps,
     ruleText: mGeom.rule,
     expAngle: metaOverride ? metaOverride.expAngle : null,
     expBond: metaOverride ? metaOverride.expBond : null,
     expDipole: metaOverride ? metaOverride.expDipole : null,
-    highlight: (metaOverride && metaOverride.highlight) ||
+    highlight: (metaOverride && metaOverride.highlight) || radicalNote ||
       (resonanceCount > 1
         ? `Presenta ${resonanceCount} estructuras resonantes equivalentes: en la molécula real todos los enlaces del mismo tipo tienen igual longitud y orden fraccionario.`
         : `En el modelo TRPEV, los ${sn} dominios electrónicos minimizan su repulsión electrostática dando geometría ${mGeom.name.toLowerCase()} (${isPolar ? "polar" : "apolar"}).`),

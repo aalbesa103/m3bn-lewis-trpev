@@ -149,31 +149,36 @@ class TRPEVStage {
     }
   }
 
-  addLonePairLobe(unitDir) {
+  addLonePairLobe(unitDir, isRadical = false) {
     const dir = new THREE.Vector3(unitDir[0], unitDir[1], unitDir[2]).normalize();
     const grp = new THREE.Group();
 
-    // Lóbulo translúcido dorado con forma de pera/gota orientada a lo largo de +Y
-    const lobeGeom = new THREE.SphereGeometry(0.46, 22, 18);
+    // Lóbulo translúcido: dorado para par libre (2 e⁻), naranja más fino para radical desapareado (1 e⁻)
+    const lobeGeom = new THREE.SphereGeometry(isRadical ? 0.36 : 0.46, 22, 18);
     lobeGeom.scale(0.76, 1.32, 0.76);
     const lobeMat = new THREE.MeshPhongMaterial({
-      color: 0xfacc15,
-      emissive: 0x713f12,
+      color: isRadical ? 0xf97316 : 0xfacc15,
+      emissive: isRadical ? 0x7c2d12 : 0x713f12,
       specular: 0xfef08a,
       shininess: 70,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.38,
       depthWrite: false,
     });
     const lobe = new THREE.Mesh(lobeGeom, lobeMat);
-    lobe.position.set(0, 0.92, 0);
+    lobe.position.set(0, isRadical ? 0.85 : 0.92, 0);
     grp.add(lobe);
 
-    // Dos electrones brillantes (••) dentro del lóbulo
-    const eMat = new THREE.MeshPhongMaterial({ color: 0xfef08a, emissive: 0xca8a04, shininess: 90 });
-    for (const ex of [-0.14, 0.14]) {
-      const eMesh = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), eMat);
-      eMesh.position.set(ex, 1.05, 0);
+    // 2 electrones brillantes (••) para par libre, o 1 solo electrón (•) para radical
+    const eMat = new THREE.MeshPhongMaterial({
+      color: isRadical ? 0xfdba74 : 0xfef08a,
+      emissive: isRadical ? 0xea580c : 0xca8a04,
+      shininess: 90,
+    });
+    const xs = isRadical ? [0] : [-0.14, 0.14];
+    for (const ex of xs) {
+      const eMesh = new THREE.Mesh(new THREE.SphereGeometry(0.088, 14, 14), eMat);
+      eMesh.position.set(ex, isRadical ? 0.98 : 1.05, 0);
       grp.add(eMesh);
     }
 
@@ -233,6 +238,7 @@ class TRPEVStage {
     // 3. Ligandos X y enlaces (Etapa 2 = direcciones ideales del poliedro; Etapa 3 = distorsionadas Gillespie-Nyholm)
     const ligVecs = stage === 2 ? model.idealLigVecs : model.realLigVecs;
     const lpVecs = stage === 2 ? model.idealLpVecs : model.realLpVecs;
+    const radVecs = stage === 2 ? (model.idealRadVecs || []) : (model.realRadVecs || []);
 
     const origin = new THREE.Vector3(0, 0, 0);
     for (let i = 0; i < model.n; i++) {
@@ -251,9 +257,10 @@ class TRPEVStage {
       this.addBondCylinder(origin, pX, model.bondOrders[i]);
     }
 
-    // 4. Lóbulos de pares solitarios E
-    if (showLP && lpVecs.length > 0) {
-      for (const lv of lpVecs) this.addLonePairLobe(lv);
+    // 4. Lóbulos de pares solitarios E (dorado, 2 e⁻) y electrón radical desapareado e• (naranja, 1 e⁻)
+    if (showLP) {
+      for (const lv of lpVecs) this.addLonePairLobe(lv, false);
+      for (const rv of radVecs) this.addLonePairLobe(rv, true);
     }
 
     // 5. Flecha del vector momento dipolar neto μ (en Etapa 3 cuando es polar)
@@ -338,32 +345,39 @@ function drawLewis2D(model) {
     }
   }
 
-  // Pares solitarios sobre el átomo central A (en dorado brillante)
-  const lpAngles = [];
-  if (model.centralLP > 0) {
-    if (n === 2 && model.m === 1) lpAngles.push(-Math.PI / 2);
-    else if (n === 2 && model.m === 2) lpAngles.push(-Math.PI * 0.68, -Math.PI * 0.32);
-    else if (n === 3 && model.m === 1) lpAngles.push(-Math.PI / 2);
-    else if (n === 3 && model.m === 2) lpAngles.push(-Math.PI * 0.68, -Math.PI * 0.32);
-    else if (n === 2 && model.m === 3) lpAngles.push(-Math.PI / 2, Math.PI * 0.36, Math.PI * 0.64);
-    else if (n === 4 && model.m === 1) lpAngles.push(-Math.PI * 0.25);
-    else if (n === 4 && model.m === 2) lpAngles.push(-Math.PI * 0.25, Math.PI * 0.75);
+  // Pares solitarios (E) y electrón radical desapareado (•) sobre el átomo central A
+  const nbTotal = model.centralLP + (model.eRad || 0);
+  const nbAngles = [];
+  if (nbTotal > 0) {
+    if (n === 2 && nbTotal === 1) nbAngles.push(-Math.PI / 2);
+    else if (n === 2 && nbTotal === 2) nbAngles.push(-Math.PI * 0.68, -Math.PI * 0.32);
+    else if (n === 3 && nbTotal === 1) nbAngles.push(-Math.PI / 2);
+    else if (n === 3 && nbTotal === 2) nbAngles.push(-Math.PI * 0.68, -Math.PI * 0.32);
+    else if (n === 2 && nbTotal === 3) nbAngles.push(-Math.PI / 2, Math.PI * 0.36, Math.PI * 0.64);
+    else if (n === 4 && nbTotal === 1) nbAngles.push(-Math.PI * 0.25);
+    else if (n === 4 && nbTotal === 2) nbAngles.push(-Math.PI * 0.25, Math.PI * 0.75);
     else {
-      for (let k = 0; k < model.centralLP; k++) lpAngles.push(-Math.PI * 0.25 + k * 0.7);
+      for (let k = 0; k < nbTotal; k++) nbAngles.push(-Math.PI * 0.25 + k * 0.7);
     }
   }
 
-  for (const la of lpAngles) {
+  for (let k = 0; k < nbAngles.length; k++) {
+    const la = nbAngles[k];
+    const isRad = k >= model.centralLP;
     const lx = cx + Math.cos(la) * 28;
     const ly = cy + Math.sin(la) * 28;
     const tx = -Math.sin(la) * 4.5, ty = Math.cos(la) * 4.5;
-    ctx.fillStyle = "rgba(250, 204, 21, 0.18)";
-    ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.arc(lx, ly, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#facc15";
-    ctx.beginPath(); ctx.arc(lx - tx, ly - ty, 2.8, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(lx + tx, ly + ty, 2.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isRad ? "rgba(249, 115, 22, 0.24)" : "rgba(250, 204, 21, 0.18)";
+    ctx.strokeStyle = isRad ? "rgba(249, 115, 22, 0.90)" : "rgba(250, 204, 21, 0.75)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.arc(lx, ly, isRad ? 8.5 : 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = isRad ? "#fb923c" : "#facc15";
+    if (isRad) {
+      ctx.beginPath(); ctx.arc(lx, ly, 3.4, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(lx - tx, ly - ty, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(lx + tx, ly + ty, 2.8, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // Dibujar átomo central A
@@ -428,8 +442,12 @@ function drawLewis2D(model) {
     ctx.fillText(qTxt, bx1 + 5, by0 - 4);
   }
 
-  // Aviso de resonancia si aplica
-  if (model.resonanceCount > 1) {
+  // Aviso de radical libre o resonancia
+  if (model.eRad > 0) {
+    ctx.fillStyle = "#fb923c"; ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    ctx.fillText(`⚠️ Radical libre (${model.totalValence} e⁻ impares · 1 e⁻ desapareado •)`, 10, h - 7);
+  } else if (model.resonanceCount > 1) {
     ctx.fillStyle = "#fde68a"; ctx.font = "bold 11px Segoe UI, sans-serif";
     ctx.textAlign = "left"; ctx.textBaseline = "bottom";
     ctx.fillText(`⇄ Resonancia (${model.resonanceCount} estructuras equivalentes)`, 10, h - 7);
@@ -452,7 +470,8 @@ function drawFormalChargeBadge(ctx, x, y, fc) {
 function renderModel(model) {
   currentModel = model;
 
-  document.getElementById("lewis-badge").textContent = `${model.totalValence} e⁻ de valencia · E = ${model.centralLP}`;
+  const radBadge = model.eRad > 0 ? " + 1 e⁻ (radical)" : "";
+  document.getElementById("lewis-badge").textContent = `${model.totalValence} e⁻ · E = ${model.centralLP}${radBadge}`;
   document.getElementById("trpev-3d-title").textContent = `${model.formula} — ${model.notation} · ${model.molecularGeom}`;
   document.getElementById("axem-pill").textContent = model.notation;
   document.getElementById("hud-formula").textContent = `${model.formula} (${model.name})`;
@@ -465,17 +484,21 @@ function renderModel(model) {
   stepsEl.innerHTML = model.steps.map(s => `<div class="step-item">${s}</div>`).join("");
 
   // Tabla TRPEV
+  const pairsLabel = model.eRad > 0
+    ? `${Math.floor(model.totalValence / 2)} pares + 1 e⁻ desapareado`
+    : `${model.totalValence / 2} pares`;
+  const fcAStr = model.fcA > 0 ? `+${model.fcA}` : `${model.fcA}`;
   const rows = [
     ["Fórmula / Especie", `${model.formula} (${model.name})`],
-    ["Electrones de valencia", `${model.totalValence} e⁻ (${model.totalValence / 2} pares)`],
-    ["Notación TRPEV", `${model.notation}  (n = ${model.n} ligandos, m = ${model.m} pares libres)`],
+    ["Electrones de valencia", `${model.totalValence} e⁻ (${pairsLabel})`],
+    ["Notación TRPEV", `${model.notation}  (n = ${model.n} ligandos, m = ${model.m}E${model.eRad > 0 ? ", 1e•" : ""})`],
     ["Número Estérico (SN)", `${model.sn} dominios electrónicos`],
     ["Geometría Electrónica", `${model.electronicGeom} (${model.idealAnglesStr})`],
     ["Geometría Molecular", model.molecularGeom],
     ["Hibridación (clásica)", model.hybridization],
     ["Ángulos TRPEV / Exp.", model.expAngle ? `${model.expAngle} (exp.)` : `${model.trpevAnglesStr}`],
     ["Polaridad neta (μ)", model.expDipole || (model.isPolar ? "Polar (μ > 0)" : "Apolar por simetría (μ = 0)")],
-    ["Carga formal central", `q_f(${model.central}) = ${model.fcA >= 0 ? "+" : ""}${model.fcA}${model.resonanceCount > 1 ? ` · Resonancia (${model.resonanceCount}×)` : ""}`],
+    ["Carga formal central", `q_f(${model.central}) = ${fcAStr}${model.resonanceCount > 1 ? ` · Resonancia (${model.resonanceCount}×)` : ""}`],
   ];
   document.getElementById("trpev-tbody").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
   document.getElementById("rule-text").textContent = model.ruleText;
