@@ -231,10 +231,10 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
   const isElectronDeficient = (central === "Be" || central === "B" || central === "Al");
   const canExpand = PERIOD_3_OR_MORE.has(central);
 
-  // 4a. Completar octeto de A (si A no es Be/B/Al y tiene < 8 e-)
+  // 4a. Completar octeto de A sin superar NUNCA 8 e⁻ en elementos del 2° período (ej. •NO₂ queda con 7 e⁻ en N, nunca 9 e⁻)
   if (!isElectronDeficient) {
     let guard = 0;
-    while (centralElectronCount() < 8 && guard++ < 6) {
+    while (centralElectronCount() + 2 <= 8 && guard++ < 6) {
       // Elegir ligando con par libre disponible y menor electronegatividad (o mayor carga formal negativa), nunca F si hay otra opción
       let bestI = -1, bestScore = -999;
       for (let i = 0; i < n; i++) {
@@ -341,8 +341,12 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
     for (const lv of allNbVecs) { lpSum[0] += lv[0]; lpSum[1] += lv[1]; lpSum[2] += lv[2]; }
     const lpDir = normVec(lpSum);
     const isDrago = PERIOD_3_OR_MORE.has(central) && ligands.every(x => x === "H") && sn === 4 && eRad === 0;
+    // Un electrón desapareado (•) repele menos que un par solitario completo (••):
+    // •NO2 (SN=3): ∠O-N-O ≈ 134° (>120°); •ClO2 (SN=4, 1E+1e): ∠O-Cl-O ≈ 117.5° (>109.5°); •CF3 (SN=4, 1e): ~111°
     let push = isDrago ? 0.36 : (sn === 4 && nbDomains === 2 ? 0.14 : (sn === 5 && nbDomains === 1 ? 0.20 : 0.10));
-    if (eRad > 0 && m === 0 && sn === 3) push = -0.14; // ej. •NO2: ∠O-N-O ≈ 134° (> 120°)
+    if (eRad > 0 && m === 0 && sn === 3) push = -0.14;
+    else if (eRad > 0 && m === 1 && sn === 4) push = -0.09; // •ClO2: ángulo abierto ~117.5° (> 109.5°)
+    else if (eRad > 0 && m === 0 && sn === 4) push = 0.04;  // •CF3: piramidal suave
     else if (eRad > 0 && m === 0) push *= 0.65;
     realLigVecs = idealLigVecs.map(v => normVec([
       v[0] - push * lpDir[0],
@@ -425,6 +429,12 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
     ? `⚠️ Especie de capa abierta (RADICAL LIBRE con ${totalValence} e⁻ impares): el electrón desapareado (•) sobre ${central} ocupa un dominio estérico propio (lóbulo naranja con 1 e⁻). Si buscabas el ion estable de capa cerrada, ajustá la Carga a +1 (${formatFormulaPretty(central, ligands, charge + 1)}, ${totalValence - 1} e⁻) o −1 (${formatFormulaPretty(central, ligands, charge - 1)}, ${totalValence + 1} e⁻).`
     : null;
 
+  const radicalAnglesStr =
+    (eRad > 0 && sn === 3 && m === 0) ? "> 120° (~134°, radical •NO₂)"
+    : (eRad > 0 && sn === 4 && m === 1) ? "> 109.5° (~117.5° en •ClO₂; e• repele menos que E)"
+    : (eRad > 0 && sn === 4 && m === 0) ? "~109°–112° (piramidal suave, radical)"
+    : mGeom.angles;
+
   return {
     formula,
     name: (metaOverride && metaOverride.name) || (eRad > 0 ? `Radical libre •${formula}` : `Especie ${formula}`),
@@ -448,7 +458,7 @@ function solveLewisAndTRPEV(central, ligands, charge = 0, metaOverride = null) {
     molecularGeom: mGeom.name,
     hybridization: eGeom.hyb,
     idealAnglesStr: eGeom.idealAngles,
-    trpevAnglesStr: eRad > 0 && sn === 3 && m === 0 ? "> 120° (~134°, radical)" : mGeom.angles,
+    trpevAnglesStr: radicalAnglesStr,
     modelAngleMin: minAngle,
     modelAngleMax: maxAngle,
     isPolar,

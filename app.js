@@ -442,15 +442,15 @@ function drawLewis2D(model) {
     ctx.fillText(qTxt, bx1 + 5, by0 - 4);
   }
 
-  // Aviso de radical libre o resonancia
-  if (model.eRad > 0) {
-    ctx.fillStyle = "#fb923c"; ctx.font = "bold 11px Segoe UI, sans-serif";
+  // Aviso de radical libre y/o resonancia
+  const notes = [];
+  if (model.eRad > 0) notes.push(`⚠️ Radical libre (${model.totalValence} e⁻ · 1 e⁻ •)`);
+  if (model.resonanceCount > 1) notes.push(`⇄ Resonancia (${model.resonanceCount} estructuras)`);
+  if (notes.length > 0) {
+    ctx.fillStyle = model.eRad > 0 ? "#fb923c" : "#fde68a";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
     ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-    ctx.fillText(`⚠️ Radical libre (${model.totalValence} e⁻ impares · 1 e⁻ desapareado •)`, 10, h - 7);
-  } else if (model.resonanceCount > 1) {
-    ctx.fillStyle = "#fde68a"; ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-    ctx.fillText(`⇄ Resonancia (${model.resonanceCount} estructuras equivalentes)`, 10, h - 7);
+    ctx.fillText(notes.join("  ·  "), 10, h - 7);
   }
 }
 
