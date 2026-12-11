@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>M3BN MolStudio Web — Laboratorio Interactivo de Lewis + TRPEV (VSEPR)</title>
+  <link rel="stylesheet" href="style.css?v=1" />
+  <script src="vendor/three.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-badge">🔺</div>
+      <div>
+        <h1>M3BN MolStudio Web — Lewis + TRPEV <span class="ver">v1.0</span></h1>
+        <p class="subtitle">Estructuras de Lewis, Cargas Formales, Resonancia y Geometría Molecular 3D (Gillespie–Nyholm, SN = 2..6)</p>
+      </div>
+    </div>
+    <div class="header-links">
+      <span class="author-tag">Dr. Alberto G. Albesa · Grupo M3BN · INIFTA (UNLP · CONICET)</span>
+      <a class="ext-link" href="https://aalbesa103.github.io/m3bn-propiedades-periodicas/" target="_blank" rel="noopener">⚛️ Propiedades Periódicas ↗</a>
+      <a class="ext-link" href="https://m3bn.github.io/" target="_blank" rel="noopener">m3bn.github.io ↗</a>
+    </div>
+  </header>
+
+  <nav class="main-tabs">
+    <button class="tab-btn active" data-tab="lab">🔺 Laboratorio Interactivo Lewis + TRPEV</button>
+    <button class="tab-btn" data-tab="quiz">🎓 Modo Práctica / Autoevaluación</button>
+    <button class="tab-btn" data-tab="table">📘 Tabla Maestra AXₙEₘ (SN = 2..6)</button>
+  </nav>
+
+  <!-- ====================================================================== -->
+  <!-- PESTAÑA 1: LABORATORIO INTERACTIVO LEWIS + TRPEV                       -->
+  <!-- ====================================================================== -->
+  <main id="tab-lab" class="tab-panel active">
+    <section class="control-bar">
+      <div class="ctrl-row">
+        <div class="ctrl-group">
+          <label class="lbl-cyan">Biblioteca Didáctica (25 casos):</label>
+          <select id="sel-preset" class="sel-preset"></select>
+        </div>
+
+        <div class="ctrl-group formula-box">
+          <label class="lbl-gold">Fórmula libre:</label>
+          <input id="inp-formula" type="text" placeholder="Ej: PCl3, NO2-, ClO4-, XeF4, H3O+" value="H2O" />
+          <button id="btn-solve-formula" class="btn-primary">Resolver Lewis + TRPEV</button>
+        </div>
+      </div>
+
+      <div class="ctrl-row">
+        <div class="ctrl-group">
+          <label class="lbl-muted">Constructor AXₙq:</label>
+          <span class="lbl-sm">Central A</span>
+          <select id="sel-central" class="sel-xs"></select>
+          <span class="lbl-sm">Ligando X</span>
+          <select id="sel-ligand" class="sel-xs"></select>
+          <span class="lbl-sm">n</span>
+          <select id="sel-n" class="sel-xs">
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+          </select>
+          <span class="lbl-sm">Carga</span>
+          <select id="sel-charge" class="sel-sm">
+            <option value="-3">-3</option>
+            <option value="-2">-2</option>
+            <option value="-1">-1</option>
+            <option value="0" selected>0</option>
+            <option value="1">+1</option>
+            <option value="2">+2</option>
+          </select>
+          <button id="btn-build-custom" class="btn-secondary">Construir</button>
+        </div>
+
+        <div class="ctrl-group stage-toggles">
+          <label class="chk-label"><input id="chk-poly" type="checkbox" checked /> Poliedro ideal (SN)</label>
+          <label class="chk-label"><input id="chk-lp" type="checkbox" checked /> Pares libres (E)</label>
+          <label class="chk-label"><input id="chk-dipole" type="checkbox" checked /> Vector dipolo μ</label>
+          <label class="chk-label"><input id="chk-fc" type="checkbox" checked /> Cargas formales</label>
+        </div>
+      </div>
+    </section>
+
+    <section class="lab-grid">
+      <!-- Panel 1: Estructura de Lewis 2D + Conteo de Electrones -->
+      <div class="card lewis-card">
+        <div class="card-head">
+          <span class="txt-cyan">1. Estructura de Lewis 2D</span>
+          <span id="lewis-badge" class="pill-badge">8 e⁻ valencia</span>
+        </div>
+        <canvas id="cv-lewis" class="lewis-canvas"></canvas>
+        <div id="lewis-steps" class="steps-box"></div>
+      </div>
+
+      <!-- Panel 2: Modelo 3D WebGL Interactivo (TRPEV) -->
+      <div class="card viewport-card">
+        <div class="card-head">
+          <span id="trpev-3d-title" class="gold-title">H₂O — AX₂E₂ · Angular</span>
+          <div class="stage-pills">
+            <button class="stage-btn" data-stage="1" title="Solo poliedro electrónico ideal">1. Poliedro</button>
+            <button class="stage-btn" data-stage="2" title="Ligandos X y pares solitarios E en el poliedro ideal">2. + Pares E</button>
+            <button class="stage-btn active" data-stage="3" title="Geometría molecular distorsionada por Gillespie-Nyholm y dipolo">3. TRPEV Real</button>
+          </div>
+        </div>
+        <div class="box-3d">
+          <div class="hud-top">
+            <strong id="hud-formula" class="txt-cyan">H₂O</strong>
+            <span id="hud-geom" class="hud-sub">Electrónica: Tetraédrica · Molecular: Angular</span>
+          </div>
+          <div id="gl-trpev" class="gl-mount"></div>
+          <div id="hud-bot" class="hud-bot"></div>
+        </div>
+        <div class="viewport-foot">
+          <span>Lóbulos dorados: <b>pares solitarios (E)</b> · Aristas celestes: <b>poliedro electrónico SN</b> · Flecha rosa: <b>dipolo neto μ</b> · Arrastrá para rotar / Rueda o pellizco para zoom</span>
+        </div>
+      </div>
+
+      <!-- Panel 3: Ficha TRPEV, Reglas Gillespie-Nyholm y Contraste Experimental -->
+      <div class="card info-card">
+        <div class="card-head">
+          <span class="txt-pink">2. Análisis TRPEV y Reglas de Gillespie–Nyholm</span>
+          <span id="axem-pill" class="pill-badge gold-pill">AX₂E₂</span>
+        </div>
+        <div class="table-scroll">
+          <table class="info-table">
+            <tbody id="trpev-tbody"></tbody>
+          </table>
+        </div>
+        <div class="rule-box">
+          <h4>📐 Fundamento físico (TRPEV)</h4>
+          <p id="rule-text"></p>
+        </div>
+        <div class="highlight-box">
+          <h4>🔬 Nota experimental / Química Cuántica</h4>
+          <p id="highlight-text"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ====================================================================== -->
+  <!-- PESTAÑA 2: MODO PRÁCTICA / AUTOEVALUACIÓN                              -->
+  <!-- ====================================================================== -->
+  <main id="tab-quiz" class="tab-panel">
+    <div class="quiz-wrap">
+      <div class="card quiz-card">
+        <div class="card-head">
+          <span class="gold-title">🎓 Autoevaluación de Lewis + TRPEV</span>
+          <span id="quiz-score" class="pill-badge">Puntaje: 0 / 0</span>
+        </div>
+        <div class="quiz-prompt">
+          <div id="quiz-formula" class="quiz-formula">NH₃</div>
+          <p id="quiz-sub" class="subtitle">Predecí la notación AXₙEₘ, la geometría electrónica, la geometría molecular y la polaridad.</p>
+          <div class="quiz-actions-top">
+            <button id="btn-quiz-hint" class="btn-secondary">💡 Ver pista de Lewis</button>
+            <button id="btn-quiz-next" class="btn-primary">🎲 Nueva molécula</button>
+          </div>
+          <p id="quiz-hint-text" class="hint-text hidden"></p>
+        </div>
+
+        <div class="quiz-form">
+          <div class="q-field">
+            <label>1. Notación AXₙEₘ:</label>
+            <select id="q-axem"></select>
+          </div>
+          <div class="q-field">
+            <label>2. Geometría Electrónica (SN):</label>
+            <select id="q-egeom"></select>
+          </div>
+          <div class="q-field">
+            <label>3. Geometría Molecular:</label>
+            <select id="q-mgeom"></select>
+          </div>
+          <div class="q-field">
+            <label>4. Polaridad molecular neta:</label>
+            <select id="q-polar">
+              <option value="polar">Polar (μ &gt; 0)</option>
+              <option value="apolar">Apolar (μ = 0)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="quiz-submit-row">
+          <button id="btn-quiz-check" class="btn-success">✓ Verificar respuestas</button>
+          <button id="btn-quiz-open" class="btn-secondary">🔎 Abrir en el Laboratorio 3D</button>
+        </div>
+        <div id="quiz-feedback" class="quiz-feedback hidden"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ====================================================================== -->
+  <!-- PESTAÑA 3: TABLA MAESTRA DE REFERENCIA AXnEm                           -->
+  <!-- ====================================================================== -->
+  <main id="tab-table" class="tab-panel">
+    <div class="card">
+      <div class="card-head">
+        <span class="txt-cyan">📘 Tabla Maestra Completa de Geometrías TRPEV (SN = 2 a 6)</span>
+        <span class="pill-badge">Hacé clic en cualquier fila para ver un ejemplo en 3D</span>
+      </div>
+      <div class="table-scroll">
+        <table class="master-table">
+          <thead>
+            <tr>
+              <th>SN</th>
+              <th>Notación</th>
+              <th>Geometría Electrónica</th>
+              <th>Geometría Molecular</th>
+              <th>Hibridación</th>
+              <th>Ángulos Típicos</th>
+              <th>Ejemplo (clic para abrir)</th>
+            </tr>
+          </thead>
+          <tbody id="master-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="lewis_trpev_engine.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
